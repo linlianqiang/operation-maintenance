@@ -60,3 +60,14 @@ ssh -L 3100:127.0.0.1:3100 your-user@your-server
 ## 验收
 
 先在非生产测试服务上验证进程退出、重启、健康检查失败及日志权限不足。不要为了测试在生产服务器杀死财务服务。本地测试验证模拟接口、令牌鉴权与只读限制；真实 Linux/systemd 接入需部署后验证。
+
+## GitHub Actions 部署
+
+推送 main 或提交 PR 自动运行 Node.js 22 测试。完成上文服务器首次安装后，在仓库 Settings → Secrets and variables → Actions 添加以下 Secrets（或放入 production Environment）：
+
+- `DEPLOY_HOST`：Linux 服务器地址，SSH 端口 22。
+- `DEPLOY_USER`：SSH 用户，需可免密码 sudo 执行工作流中的 install、tar 和 systemctl。
+- `DEPLOY_SSH_KEY`：部署用户的 SSH 私钥。
+- `DEPLOY_KNOWN_HOSTS`：经可信渠道核对的服务器 SSH known_hosts 条目。
+
+进入 Actions → Test and deploy → Run workflow，选择 main，测试成功后部署到 `/opt/java-monitor` 并重启 `java-monitor`。此流程不会重启 Java 业务服务。运行前需完成服务器初始化与 `/etc/java-monitor.env` 令牌设置；生产数据保存在 `/var/lib/java-monitor`。当前部署为原地更新，失败时可选择旧版本代码重新部署，没有自动回滚。GitHub Pages 无法运行此 Node.js/systemd 后端。
