@@ -1,0 +1,21 @@
+[Unit]
+Description=Java service monitor
+After=network.target
+[Service]
+User=java-monitor
+Group=java-monitor
+SupplementaryGroups=systemd-journal
+WorkingDirectory=/opt/java-monitor
+Environment=MONITOR_MODE=systemd
+Environment=DATA_DIR=/var/lib/java-monitor
+EnvironmentFile=/etc/java-monitor.env
+ExecStart=/usr/bin/node /opt/java-monitor/server.mjs
+Restart=on-failure
+RestartSec=5
+StateDirectory=java-monitor
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target
