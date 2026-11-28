@@ -25,10 +25,10 @@ npm start
 
 ## 服务器安装
 
-确认 `/usr/bin/node` 为 Node.js 22+，且存在 `/usr/bin/curl`、`/usr/bin/systemctl`、`/usr/bin/journalctl`。将项目复制到 `/opt/java-monitor`。由管理员执行以下步骤（此仓库未执行服务器操作）：
+确认 `/usr/bin/node` 为 Node.js 22+，且存在 `/usr/bin/curl`、`/usr/bin/systemctl`、`/usr/bin/journalctl`。将项目复制到 `/www/wwwroot/operation-maintence`。由管理员执行以下步骤（此仓库未执行服务器操作）：
 
 ```sh
-sudo useradd --system --home-dir /opt/java-monitor --shell /sbin/nologin java-monitor
+sudo useradd --system --home-dir /www/wwwroot/operation-maintence --shell /sbin/nologin java-monitor
 sudo install -m 600 /dev/null /etc/java-monitor.env
 sudo sh -c 'echo MONITOR_TOKEN=$(openssl rand -hex 32) > /etc/java-monitor.env'
 sudo cp deploy/java-monitor.service /etc/systemd/system/java-monitor.service
@@ -70,6 +70,6 @@ ssh -L 3100:127.0.0.1:3100 your-user@your-server
 - `SSH_PRIVATE_KEY`：部署用户的 SSH 私钥。
 - `SSH_KNOWN_HOSTS`：经可信渠道核对的服务器 SSH known_hosts 条目。
 
-进入 Actions → Test and deploy → Run workflow，选择 main，测试成功后部署到 `/opt/java-monitor` 并重启 `java-monitor`。此流程不会重启 Java 业务服务。运行前需完成服务器初始化与 `/etc/java-monitor.env` 令牌设置；生产数据保存在 `/var/lib/java-monitor`。当前部署为原地更新，失败时可选择旧版本代码重新部署，没有自动回滚。GitHub Pages 无法运行此 Node.js/systemd 后端。
+进入 Actions → Test and deploy → Run workflow，选择 main，测试成功后部署到 `/www/wwwroot/operation-maintence` 并重启 `java-monitor`。此流程不会重启 Java 业务服务。运行前需完成服务器初始化与 `/etc/java-monitor.env` 令牌设置；生产数据保存在 `/var/lib/java-monitor`。当前部署为原地更新，失败时可选择旧版本代码重新部署，没有自动回滚。GitHub Pages 无法运行此 Node.js/systemd 后端。
 
 Node 初始化脚本：在服务器上传完整项目后执行 `sudo bash templates/node-deploy/setup.sh`。可另设 Secret `SSH_PORT`，默认 22。Java 模板仅供参考，不能用于本项目部署。

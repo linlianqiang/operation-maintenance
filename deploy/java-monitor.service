@@ -5,11 +5,11 @@ After=network.target
 User=java-monitor
 Group=java-monitor
 SupplementaryGroups=systemd-journal
-WorkingDirectory=/opt/java-monitor
+WorkingDirectory=/www/wwwroot/operation-maintence
 Environment=MONITOR_MODE=systemd
 Environment=DATA_DIR=/var/lib/java-monitor
 EnvironmentFile=/etc/java-monitor.env
-ExecStart=/usr/bin/node /opt/java-monitor/server.mjs
+ExecStart=/usr/bin/node /www/wwwroot/operation-maintence/server.mjs
 Restart=on-failure
 RestartSec=5
 StateDirectory=java-monitor
