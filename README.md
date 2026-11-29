@@ -63,13 +63,15 @@ ssh -L 3100:127.0.0.1:3100 your-user@your-server
 
 ## GitHub Actions 部署
 
-推送 main 或提交 PR 自动运行 Node.js 22 测试。完成上文服务器首次安装后，在仓库 Settings → Secrets and variables → Actions 添加以下 Secrets（或放入 production Environment）：
+推送 main 或提交 PR 自动运行 Node.js 22 测试。服务器安装 Node.js 22+ 后，在仓库 Settings → Secrets and variables → Actions 添加以下 Secrets（或放入 production Environment）：
 
 - `SSH_HOST`：Linux 服务器地址，SSH 端口 22。
 - `SSH_USER`：SSH 用户，需可免密码 sudo 执行工作流中的 install、tar 和 systemctl。
 - `SSH_PRIVATE_KEY`：部署用户的 SSH 私钥。
 - `SSH_KNOWN_HOSTS`：经可信渠道核对的服务器 SSH known_hosts 条目。
 
-进入 Actions → Test and deploy → Run workflow，选择 main，测试成功后部署到 `/www/wwwroot/operation-maintence` 并重启 `java-monitor`。此流程不会重启 Java 业务服务。运行前需完成服务器初始化与 `/etc/java-monitor.env` 令牌设置；生产数据保存在 `/var/lib/java-monitor`。当前部署为原地更新，失败时可选择旧版本代码重新部署，没有自动回滚。GitHub Pages 无法运行此 Node.js/systemd 后端。
+进入 Actions → Test and deploy → Run workflow，选择 main，测试成功后部署到 `/www/wwwroot/operation-maintence` 并重启 `java-monitor`。此流程不会重启 Java 业务服务。工作流自动初始化 systemd 服务，首次生成令牌并保留已有 `/etc/java-monitor.env`；生产数据保存在 `/var/lib/java-monitor`。当前部署为原地更新，失败时可选择旧版本代码重新部署，没有自动回滚。GitHub Pages 无法运行此 Node.js/systemd 后端。
 
 Node 初始化脚本：在服务器上传完整项目后执行 `sudo bash templates/node-deploy/setup.sh`。可另设 Secret `SSH_PORT`，默认 22。Java 模板仅供参考，不能用于本项目部署。
+
+main 分支推送将自动部署。服务器无需 git clone；GitHub Runner 经 SSH 上传代码并初始化服务。服务器需预装 `/usr/bin/node` 22+，部署账号需可免密码 sudo 执行初始化脚本。
