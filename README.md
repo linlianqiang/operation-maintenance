@@ -82,7 +82,7 @@ main 分支推送将自动部署。服务器无需 git clone；GitHub Runner 经
 
 令牌只存在于服务器的 `/etc/java-monitor.env`（600，属主 root），由 `openssl rand -hex 32` 生成，通过 systemd `EnvironmentFile` 注入进程。仓库、文档和前端都不保存令牌。
 
-在服务器上取用：
+直接访问（SSH 隧道或本机）时在页面「访问令牌」填入：
 
 ```sh
 sudo cat /etc/java-monitor.env
@@ -90,16 +90,48 @@ sudo cat /etc/java-monitor.env
 sudo tr '\0' '\n' < /proc/$(systemctl show -p MainPID --value java-monitor)/environ | grep MONITOR_TOKEN
 ```
 
-把值填入页面「访问令牌」后点「连接」。页面只在内存中保存，不写浏览器存储。
+页面只在内存中保存令牌，不写浏览器存储。
 
-轮换令牌：
+轮换令牌（同时更新 nginx 注入值，见下节）：
 
 ```sh
 sudo sh -c 'printf "MONITOR_TOKEN=%s\n" "$(openssl rand -hex 32)" > /etc/java-monitor.env'
 sudo systemctl restart java-monitor
+sudo /www/server/nginx/sbin/nginx -s reload    # 仅在使用 nginx 注入时需要
 ```
 
-常见 401 原因：令牌复制不完整；nginx 反代没有透传 `Authorization` 头；或改过 `/etc/java-monitor.env` 但没重启 `java-monitor`。
+常见 401 原因：令牌复制不完整；nginx 未透传 `Authorization`；或改过 `/etc/java-monitor.env` 但没重启 `java-monitor`。
+
+## Nginx 接入：登录即自动带令牌
+
+推荐做法是把鉴权移到 nginx：浏览器用 HTTP Basic Auth 登录一次，nginx 把令牌写进请求头转发，页面就不必再手输令牌，令牌也不再经由浏览器和 URL 传输。后端令牌校验保留，绕过 nginx 直连 3100 仍需令牌，等于双层。
+
+```nginx
+location /operation-maintence/ {
+    auth_basic "monitor";
+    auth_basic_user_file /www/server/pass/monitor.htpasswd;
+    proxy_set_header Authorization "Bearer <MONITOR_TOKEN>";
+    proxy_pass http://127.0.0.1:3100/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+生成账号（服务器可能没有 `htpasswd`，可直接用 openssl 的 apr1）：
+
+```sh
+sudo install -d -m 750 -o root -g www /www/server/pass
+printf 'monitor:%s\n' "$(openssl passwd -apr1 '你的密码')" | sudo tee /www/server/pass/monitor.htpasswd
+sudo chown root:www /www/server/pass/monitor.htpasswd && sudo chmod 640 /www/server/pass/monitor.htpasswd
+```
+
+要点与坑：
+
+- `proxy_set_header Authorization` 会覆盖浏览器发来的 `Authorization: Basic ...`，也覆盖前端发出的空 `Bearer`，所以页面填不填令牌都能出数据。
+- nginx 的 worker 以 `www` 运行，密码文件必须对它可读，否则 `auth_basic` 直接返回 500（错误日志为 `open() ... Permission denied`）。目录 750 root:www、文件 640 root:www。
+- 宝塔面板托管的 nginx 通常不由 systemd 拉起（`systemctl reload nginx` 会报 not active），重载用 `/www/server/nginx/sbin/nginx -s reload`，先 `-t` 验证。
+- 面板改站点配置可能重写 `web.conf`，改完保留备份，或在面板「网站 → 配置文件」里改同一处。
+- 只加在 `/operation-maintence/` 这个 location 内，同站点的其它 location 不受影响。
 
 ## 新增监听服务
 

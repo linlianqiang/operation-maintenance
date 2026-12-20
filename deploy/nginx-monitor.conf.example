@@ -1,0 +1,19 @@
+# 把这段放进站点的 server{} 中，替换 TOKEN 为 /etc/java-monitor.env 里的值。
+# 密码文件：printf 'monitor:%s\n' "$(openssl passwd -apr1 '你的密码')" > /www/server/pass/monitor.htpasswd
+# 权限：目录 750 root:www，文件 640 root:www（nginx worker 以 www 运行，必须可读，否则 500）
+# 重载：/www/server/nginx/sbin/nginx -t && /www/server/nginx/sbin/nginx -s reload
+
+location = /operation-maintence {
+    return 301 https://$host/operation-maintence/;
+}
+
+location /operation-maintence/ {
+    if ($scheme = http) { return 301 https://$host$request_uri; }
+    auth_basic "monitor";
+    auth_basic_user_file /www/server/pass/monitor.htpasswd;
+    # 覆盖浏览器 Basic 凭据和前端空 Bearer，后端始终收到真令牌
+    proxy_set_header Authorization "Bearer TOKEN";
+    proxy_pass http://127.0.0.1:3100/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
