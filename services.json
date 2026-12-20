@@ -1,0 +1,18 @@
+[
+  {
+    "id": "financial-management",
+    "label": "财务管理服务",
+    "unit": "finacial-management.service",
+    "port": 8081,
+    "health": "http://127.0.0.1:8081/actuator/health",
+    "note": "Java 17"
+  },
+  {
+    "id": "xin-pi-zhi-backend",
+    "label": "xin-pi-zhi-backend",
+    "unit": "xin-pi-zhi-backend.service",
+    "port": 8082,
+    "health": "http://127.0.0.1:8082/actuator/health",
+    "note": "Java 21"
+  }
+]

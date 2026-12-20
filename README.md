@@ -1,6 +1,6 @@
 # Java 服务运维台
 
-专用于 OpenCloudOS 9.4 上的 `finacial-management.service`，默认本地模拟模式，不修改现有 Java 服务和 GitHub Actions 发布流程。Node.js 22+，无第三方依赖，当前前端为原生 JavaScript/CSS，未引入 Vue。
+面向 OpenCloudOS 9.4 上的 systemd Java 服务，当前监听两个单元：`finacial-management.service`（财务，8081）和 `xin-pi-zhi-backend.service`（8082）。默认本地模拟模式，不修改现有 Java 服务和 GitHub Actions 发布流程。Node.js 22+，无第三方依赖，当前前端为原生 JavaScript/CSS，未引入 Vue。
 
 ## 本地启动
 
@@ -13,10 +13,11 @@ npm start
 ## 当前功能
 
 - systemd 进程状态、PID、cgroup 内存、自动重启次数和配置。
-- 使用 `/usr/bin/curl --fail --silent --max-time 2` 检查 `http://127.0.0.1:8081/actuator/health`，不解析 JSON，也不额外限定 HTTP 200，与现有发布检查条件一致。
-- 每轮采集结束 10 秒后再次采集；连续 3 次健康失败记录事件。
-- journald 最近 200 行日志，每 10 秒刷新；支持当前日志关键词过滤、暂停刷新。
-- 状态、InvocationID 或自动重启计数变化时记录运行事件及日志，最多保留 500 条到 DATA_DIR/events.json。
+- 监听清单由根目录 `services.json` 维护：每项 `{id,label,unit,port,health,note}`。`unit` 必须是本机 unit 名，`health` 只允许 `127.0.0.1` / `localhost` 回环地址；文件非法会阻止启动。页面只展示清单内的服务，不能自行增删。
+- 使用 `/usr/bin/curl --fail --silent --max-time 2` 检查各服务配置的 `/actuator/health`，不解析 JSON，也不额外限定 HTTP 200，与现有发布检查条件一致。
+- 每轮采集结束 10 秒后再次采集（逐个服务串行）；每个服务连续 3 次健康失败记录事件。
+- journald 最近 200 行日志，每 10 秒刷新；支持当前日志关键词过滤、暂停刷新、切换服务。
+- 状态、InvocationID 或自动重启计数变化时记录运行事件及日志，事件带 service 标识，最多保留 500 条到 DATA_DIR/events.json。
 - 令牌鉴权；只读 API，不提供 Shell 或服务控制接口。
 
 自动重启仍由已有 Java unit 的 Restart=on-failure / RestartSec=5 提供。此工具不修改 unit，不读取 Java 环境文件。没有外部消息告警、SSE、历史指标图表、登录账户和服务控制功能。
@@ -51,11 +52,12 @@ ssh -L 3100:127.0.0.1:3100 your-user@your-server
 
 真实模式需请求头 `Authorization: Bearer <MONITOR_TOKEN>`。
 
-- GET /api/status：采集状态；available=false 时旧字段不能视为当前状态。
-- GET /api/logs：目标服务最近 200 行日志。
-- GET /api/events：最近 500 条事件。
+- GET /api/services：监听清单（id、label、unit、port、note）。
+- GET /api/status[?service=id]：该服务的采集状态；不带参数返回清单第一个。available=false 时旧字段不能视为当前状态。
+- GET /api/logs[?service=id]：该服务最近 200 行日志。
+- GET /api/events[?service=id]：该服务最近事件（全库最多 500 条）。
 
-所有非 GET API 请求拒绝。日志读取失败返回错误，不用模拟数据代替。数据文件损坏会阻止启动，避免静默覆盖历史。
+所有非 GET API 请求拒绝。`service` 不在清单内返回 404。日志读取失败返回错误，不用模拟数据代替。数据文件或 `services.json` 损坏会阻止启动，避免静默覆盖历史。
 
 ## 验收
 
@@ -75,3 +77,40 @@ ssh -L 3100:127.0.0.1:3100 your-user@your-server
 Node 初始化脚本：在服务器上传完整项目后执行 `sudo bash templates/node-deploy/setup.sh`。可另设 Secret `SSH_PORT`，默认 22。Java 模板仅供参考，不能用于本项目部署。
 
 main 分支推送将自动部署。服务器无需 git clone；GitHub Runner 经 SSH 上传代码并初始化服务。服务器需预装 `/usr/bin/node` 22+，部署账号需可免密码 sudo 执行初始化脚本。
+
+## 令牌
+
+令牌只存在于服务器的 `/etc/java-monitor.env`（600，属主 root），由 `openssl rand -hex 32` 生成，通过 systemd `EnvironmentFile` 注入进程。仓库、文档和前端都不保存令牌。
+
+在服务器上取用：
+
+```sh
+sudo cat /etc/java-monitor.env
+# 或从进程环境读取
+sudo tr '\0' '\n' < /proc/$(systemctl show -p MainPID --value java-monitor)/environ | grep MONITOR_TOKEN
+```
+
+把值填入页面「访问令牌」后点「连接」。页面只在内存中保存，不写浏览器存储。
+
+轮换令牌：
+
+```sh
+sudo sh -c 'printf "MONITOR_TOKEN=%s\n" "$(openssl rand -hex 32)" > /etc/java-monitor.env'
+sudo systemctl restart java-monitor
+```
+
+常见 401 原因：令牌复制不完整；nginx 反代没有透传 `Authorization` 头；或改过 `/etc/java-monitor.env` 但没重启 `java-monitor`。
+
+## 新增监听服务
+
+编辑服务器上的 `/www/wwwroot/operation-maintence/services.json`，追加一项后重启：
+
+```json
+{"id":"example","label":"示例服务","unit":"example.service","port":8090,"health":"http://127.0.0.1:8090/actuator/health","note":"Java 21"}
+```
+
+```sh
+sudo systemctl restart java-monitor
+```
+
+要求：`id` 唯一且为小写字母/数字/连字符；`unit` 必须是本机真实存在的 systemd unit；`health` 只允许回环地址，可留空表示不做健康检查；`java-monitor` 用户需能读 journal（已在 unit 中加入 `SupplementaryGroups=systemd-journal`）。不需要改代码，也不需要改 systemd unit。
