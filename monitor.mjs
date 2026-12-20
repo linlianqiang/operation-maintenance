@@ -29,9 +29,9 @@ export async function loadServices(file){
   catch(e){if(e.code==='ENOENT')return DEFAULT_SERVICES;throw e;}
 }
 export async function health(url){
-  if(!url)return {ok:false,checkedAt:new Date().toISOString(),reason:'未配置健康地址'};
-  try{await run('/usr/bin/curl',['--fail','--silent','--max-time','2',url]);return {ok:true,checkedAt:new Date().toISOString()};}
-  catch{return {ok:false,checkedAt:new Date().toISOString()};}
+  if(!url)return {ok:false,checkedAt:new Date().toISOString(),latencyMs:null,reason:'未配置健康地址'};
+  try{const out=String(await run('/usr/bin/curl',['--fail','--silent','--max-time','2','-o','/dev/null','-w','%{time_total}',url])).trim();const seconds=Number(out);return {ok:true,checkedAt:new Date().toISOString(),latencyMs:Number.isFinite(seconds)?Math.round(seconds*1000):null};}
+  catch{return {ok:false,checkedAt:new Date().toISOString(),latencyMs:null};}
 }
-export async function status(unit){return parseProperties(await run('/usr/bin/systemctl',['show',unit,'--property=ActiveState,SubState,MainPID,Result,ExecMainCode,ExecMainStatus,NRestarts,InvocationID,MemoryCurrent,ActiveEnterTimestamp,Restart,RestartUSec']));}
+export async function status(unit){return parseProperties(await run('/usr/bin/systemctl',['show',unit,'--timestamp=unix','--property=ActiveState,SubState,MainPID,Result,ExecMainCode,ExecMainStatus,NRestarts,InvocationID,MemoryCurrent,ActiveEnterTimestamp,ExecMainStartTimestamp,Restart,RestartUSec']));}
 export async function logs(unit){return run('/usr/bin/journalctl',['-u',unit,'-n','200','--no-pager','-o','short-iso']);}

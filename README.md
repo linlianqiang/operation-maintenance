@@ -14,9 +14,12 @@ npm start
 
 - systemd 进程状态、PID、cgroup 内存、自动重启次数和配置。
 - 监听清单由根目录 `services.json` 维护：每项 `{id,label,unit,port,health,note}`。`unit` 必须是本机 unit 名，`health` 只允许 `127.0.0.1` / `localhost` 回环地址；文件非法会阻止启动。页面只展示清单内的服务，不能自行增删。
-- 使用 `/usr/bin/curl --fail --silent --max-time 2` 检查各服务配置的 `/actuator/health`，不解析 JSON，也不额外限定 HTTP 200，与现有发布检查条件一致。
+- 使用 `/usr/bin/curl --fail --silent --max-time 2 -w %{time_total}` 检查各服务的 `/actuator/health`，同时记录响应耗时；不解析 JSON，也不额外限定 HTTP 200，与现有发布检查条件一致。
 - 每轮采集结束 10 秒后再次采集（逐个服务串行）；每个服务连续 3 次健康失败记录事件。
-- journald 最近 200 行日志，每 10 秒刷新；支持当前日志关键词过滤、暂停刷新、切换服务。
+- 从 `ExecMainStartTimestamp` 计算已连续运行时长，用 `--timestamp=unix` 取时间戳，避免时区解析歧义。
+- 内存每分钟记一个采样点，保留 1440 点（约 24 小时），落盘到 DATA_DIR/memory.json，部署重启后曲线不丢。
+- 页面对每个服务给出一条结论（绿/黄/红）和一句人话解释，判据见下文"怎么判断稳定"。
+- journald 最近 200 行日志，每 10 秒刷新；支持当前日志关键词过滤、暂停刷新、切换服务，并统计 ERROR/WARN/异常堆栈行数。
 - 状态、InvocationID 或自动重启计数变化时记录运行事件及日志，事件带 service 标识，最多保留 500 条到 DATA_DIR/events.json。
 - 令牌鉴权；只读 API，不提供 Shell 或服务控制接口。
 
@@ -52,12 +55,30 @@ ssh -L 3100:127.0.0.1:3100 your-user@your-server
 
 真实模式需请求头 `Authorization: Bearer <MONITOR_TOKEN>`。
 
-- GET /api/services：监听清单（id、label、unit、port、note）。
-- GET /api/status[?service=id]：该服务的采集状态；不带参数返回清单第一个。available=false 时旧字段不能视为当前状态。
+- GET /api/services：监听清单（id、label、unit、port、note、health）。
+- GET /api/status[?service=id]：该服务的采集状态；不带参数返回清单第一个。包含 `uptimeSeconds`、`startAt`、`health.latencyMs`、`memoryMB`、`memoryTrend`。available=false 时旧字段不能视为当前状态。
+- GET /api/metrics[?service=id]：内存采样序列 `{unit:'MB', series:[[毫秒时间戳, MB],…], trend:{points,min,max,first,last,deltaMB,deltaPct,spanHours}}`。
 - GET /api/logs[?service=id]：该服务最近 200 行日志。
 - GET /api/events[?service=id]：该服务最近事件（全库最多 500 条）。
 
 所有非 GET API 请求拒绝。`service` 不在清单内返回 404。日志读取失败返回错误，不用模拟数据代替。数据文件或 `services.json` 损坏会阻止启动，避免静默覆盖历史。
+
+## 怎么判断稳定
+
+`NRestarts` 只是结果指标，而且会归零（`systemctl restart`、部署重启都会清零），不能单独看。页面的结论条按下面的顺序判定，命中第一条即停止，所以"红/黄"总是给出最需要先处理的那个原因：
+
+1. 采集不可用 → 红：读不到 systemd 状态，先查权限和 unit 名。
+2. `ActiveState=failed` → 红：进程没在跑。
+3. 非 `active/running` → 黄。
+4. 健康检查失败 → 黄，并显示连续失败次数。
+5. `NRestarts > 0` → 黄：曾被 systemd 自动拉起。
+6. 已运行时长 < 1 小时 → 黄：最近重启过（此时 NRestarts 很可能仍是 0）。
+7. 24 小时内存涨幅 ≥ 10% 且 ≥ 20 MB → 黄：疑似内存泄漏。
+8. 其余 → 绿：已连续运行、健康通过、无自动重启。
+
+真正能说明"这段时间是稳的"的组合是：InvocationID 一直没变（等价于没重启）+ 连续几天结论为绿 + 事件库无新增 + 内存曲线平坦或缓慢小涨 + 日志里没有新增异常类型。反过来，最该警觉的不是"重启次数变大"，而是"已运行时长突然变成几分钟但重启次数仍是 0"。
+
+已知盲区：事件是 10 秒采样，两次采样之间的崩溃并自愈抓不到；健康检查只看 HTTP 成功与否，不代表业务接口可用；没有外部告警通道，监控自己挂掉时只能靠页面看到数据过期提示。
 
 ## 验收
 
