@@ -35,3 +35,12 @@ export async function health(url){
 }
 export async function status(unit){return parseProperties(await run('/usr/bin/systemctl',['show',unit,'--timestamp=unix','--property=ActiveState,SubState,MainPID,Result,ExecMainCode,ExecMainStatus,NRestarts,InvocationID,MemoryCurrent,ActiveEnterTimestamp,ExecMainStartTimestamp,Restart,RestartUSec']));}
 export async function logs(unit){return run('/usr/bin/journalctl',['-u',unit,'-n','200','--no-pager','-o','short-iso']);}
+// 按整分钟分桶：同一分钟内只更新数值、保留桶的时间戳，跨分钟才新增点。
+// 以前直接刷新 last[0] 会把窗口一直往后推，导致永远攒不出第二个点。
+export function pushMemoryPoint(points,now,mb,max=1440){
+  const bucket=Math.floor(now/60000)*60000;
+  const last=points[points.length-1];
+  if(last&&last[0]>=bucket){last[0]=bucket;last[1]=mb;}
+  else{points.push([bucket,mb]);while(points.length>max)points.shift();}
+  return points;
+}

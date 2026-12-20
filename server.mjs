@@ -3,7 +3,7 @@ import {readFile,writeFile,mkdir,rename} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {timingSafeEqual} from 'node:crypto';
-import {loadServices,status,health,logs} from './monitor.mjs';
+import {loadServices,status,health,logs,pushMemoryPoint} from './monitor.mjs';
 const demo=process.env.MONITOR_MODE!=='systemd';
 const token=process.env.MONITOR_TOKEN;
 if(!demo && (!token||token.length<24)) throw Error('MONITOR_TOKEN must contain at least 24 characters');
@@ -21,7 +21,7 @@ const history=new Map(services.map(s=>[s.id,[]]));
 try{const raw=JSON.parse(await readFile(`${data}/memory.json`,'utf8'));for(const s of services){const arr=raw?.[s.id];if(Array.isArray(arr))history.set(s.id,arr.filter(p=>Array.isArray(p)&&p.length===2&&Number.isFinite(p[0])&&Number.isFinite(p[1])).slice(-MAX_POINTS));}}catch(e){if(e.code!=='ENOENT')throw e;}
 let historyDirty=false, historySavedAt=0;
 function demoHistory(index){const id=services[index].id;if(history.get(id).length)return;const base=560-index*160,now=Date.now(),arr=[];for(let i=239;i>=0;i--)arr.push([now-i*60000,Math.round(base+Math.sin(i/9)*4+i*0.02+((i*37)%7))]);history.set(id,arr);}
-function recordMemory(id,bytes){const mb=Number(bytes)/1048576;if(!Number.isFinite(mb)||mb<=0)return;const arr=history.get(id);const now=Date.now();const last=arr[arr.length-1];if(last&&now-last[0]<55000){last[0]=now;last[1]=Math.round(mb);}else{arr.push([now,Math.round(mb)]);if(arr.length>MAX_POINTS)arr.shift();}history.set(id,arr);historyDirty=true;}
+function recordMemory(id,bytes){const mb=Number(bytes)/1048576;if(!Number.isFinite(mb)||mb<=0)return;history.set(id,pushMemoryPoint(history.get(id),Date.now(),Math.round(mb),MAX_POINTS));historyDirty=true;}
 async function saveHistory(){if(!historyDirty||Date.now()-historySavedAt<60000)return;historySavedAt=Date.now();historyDirty=false;const snapshot=Object.fromEntries(history);try{await writeFile(`${data}/memory.tmp`,JSON.stringify(snapshot));await rename(`${data}/memory.tmp`,`${data}/memory.json`);}catch{}}
 function trend(id){const arr=history.get(id)||[],values=arr.map(p=>p[1]);if(!values.length)return {points:0};const cutoff=Date.now()-86400000;const day=arr.filter(p=>p[0]>=cutoff).map(p=>p[1]);const scope=day.length?day:values;const base=scope[0],latest=values[values.length-1];return {points:values.length,min:Math.min(...scope),max:Math.max(...scope),first:base,last:latest,deltaMB:latest-base,deltaPct:base>0?Math.round((latest-base)/base*1000)/10:0,spanHours:Math.round((arr[arr.length-1][0]-arr[0][0])/360000)/10};}
 function startInfo(process){const raw=String(process?.ExecMainStartTimestamp||process?.ActiveEnterTimestamp||'').replace(/^@/,'');const seconds=Number(raw);if(!Number.isFinite(seconds)||seconds<=0)return {startAt:null,uptimeSeconds:null};return {startAt:new Date(seconds*1000).toISOString(),uptimeSeconds:Math.max(0,Math.round(Date.now()/1000-seconds))};}
